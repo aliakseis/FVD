@@ -47,6 +47,21 @@ Item {
         }
 
         MenuItem {
+            text: qsTr("Enqueue")
+
+            onHoveredChanged: {
+                delegate.contextMenuHovered = hovered
+                if (!hovered)
+                    Qt.callLater(delegate.updateContextMenuHover)
+            }
+
+            onTriggered: {
+                delegate.selectThisItem()
+                qmllistener.onEnqueue(index)
+            }
+        }
+
+        MenuItem {
             text: qsTr("Play internally")
 
             onHoveredChanged: {

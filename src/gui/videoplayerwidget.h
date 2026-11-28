@@ -4,6 +4,7 @@
 #include <QPointer>
 
 #include <QVector>
+#include <QList>
 
 #include "downloadentity.h"
 #include "player/videoplayer.h"
@@ -58,6 +59,12 @@ public:
     void prepareToExit();
 
     void playDownloadEntity(DownloadEntity* entity, int rowNumber = 0);
+    void enqueueDownloadEntity(DownloadEntity* entity);
+    void enqueueDownloadEntities(const QList<DownloadEntity*>& entities);
+    void showPlaybackQueue();
+    void playNextQueued();
+    int queuedCount() const;
+    bool repeatQueue() const { return m_repeatQueue; }
 
     Q_PROPERTY(QObjectList MRU READ MRU WRITE setMRU)
 
@@ -125,8 +132,11 @@ private:
     RemoteVideoEntity* m_currentEntity{};
     int m_selectedRowNumber = 0;
     bool m_repeatedPlaying = false;
+    bool m_repeatQueue = false;
+    int m_repeatQueueIndex = -1;
 
     QVector<QPointer<DownloadEntity>> m_mruList;
+    QVector<QPointer<DownloadEntity>> m_playbackQueue;
 };
 
 VideoPlayerWidget* VideoPlayerWidgetInstance();

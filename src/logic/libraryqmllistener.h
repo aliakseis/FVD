@@ -24,6 +24,7 @@ public slots:
     void onDeleteClicked(int index);
     void onPlayClicked(int index) const;
     void onPlayInternal(int index) const;
+    void onEnqueue(int index) const;
 
 private slots:
     static void onHandleDeleteAsynchronously(const QPointer<DownloadEntity>& entity);
