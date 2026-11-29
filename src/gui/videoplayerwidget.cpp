@@ -545,6 +545,27 @@ void VideoPlayerWidget::pauseVideo()
     }
 }
 
+QObjectList VideoPlayerWidget::playbackQueue() const
+{
+    QObjectList result;
+    for (const auto& o : qAsConst(m_playbackQueue))
+    {
+        if (o)
+            result.push_back(o);
+    }
+    return result;
+}
+
+void VideoPlayerWidget::setPlaybackQueue(const QObjectList& ents)
+{
+    QList<DownloadEntity*> deList;
+    std::transform(ents.begin(), ents.end(), std::back_inserter(deList),
+        [](QObject* const o) { return qobject_cast<DownloadEntity*>(o); });
+    deList.removeAll(nullptr);
+
+    m_playbackQueue = { deList.begin(), deList.end() };
+}
+
 bool VideoPlayerWidget::isPaused() { return (state() == Paused); }
 
 void VideoPlayerWidget::seekByPercent(float percent, int64_t totalDuration)

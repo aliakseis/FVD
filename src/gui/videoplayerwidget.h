@@ -67,12 +67,15 @@ public:
     bool repeatQueue() const { return m_repeatQueue; }
 
     Q_PROPERTY(QObjectList MRU READ MRU WRITE setMRU)
+    Q_PROPERTY(QObjectList playbackQueue READ playbackQueue WRITE setPlaybackQueue)
 
 private:
     void playFile(QString fileName);
     // serialization helpers
     QObjectList MRU() const;
     void setMRU(const QObjectList& ents);
+    QObjectList playbackQueue() const;
+    void setPlaybackQueue(const QObjectList& ents);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
