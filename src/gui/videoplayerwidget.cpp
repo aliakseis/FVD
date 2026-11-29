@@ -774,7 +774,8 @@ void VideoPlayerWidget::updateLayout(bool fromPendingHeaderPaused /* = false*/)
 void VideoPlayerWidget::prepareToExit() 
 {
     m_repeatedPlaying = false;
-    onPlayingFinished(); 
+    VERIFY(disconnect(getDecoder(), SIGNAL(playingFinished()), this, SLOT(onPlayingFinished())));
+    //onPlayingFinished(); 
 }
 
 void VideoPlayerWidget::onPlayingFinished()
