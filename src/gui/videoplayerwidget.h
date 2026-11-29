@@ -124,6 +124,7 @@ private:
     VideoControl* m_controls;
     VideoProgressBar* m_progressBar;
     QString m_currentFile;
+    bool m_openingFile = false;
     QPointer<DownloadEntity> m_currentDownload;
     QPointer<DownloadEntity> m_selectedDownload;
     Spinner* m_spinner;

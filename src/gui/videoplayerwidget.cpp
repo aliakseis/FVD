@@ -232,12 +232,19 @@ void VideoPlayerWidget::enqueueDownloadEntity(DownloadEntity* entity)
     if (!entity) return;
     m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
     // In repeat-queue mode, new items are appended to the repeating cycle.
+
+    if (!getDecoder()->isFileLoaded())
+        playNextQueued();
 }
 
 void VideoPlayerWidget::enqueueDownloadEntities(const QList<DownloadEntity*>& entities)
 {
     for (DownloadEntity* entity : entities)
-        enqueueDownloadEntity(entity);
+        if (entity)
+            m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
+
+    if (!getDecoder()->isFileLoaded())
+        playNextQueued();
 }
 
 int VideoPlayerWidget::queuedCount() const
@@ -250,8 +257,8 @@ int VideoPlayerWidget::queuedCount() const
 
 void VideoPlayerWidget::playNextQueued()
 {
-    if (m_repeatQueue)
-    {
+    //if (m_repeatQueue)
+    //{
         // Keep queue entries intact and cycle through the list. Start at the
         // first item when playback entered the queue from outside it.
         if (m_playbackQueue.isEmpty())
@@ -260,9 +267,15 @@ void VideoPlayerWidget::playNextQueued()
             return;
         }
         const int count = m_playbackQueue.size();
+        const bool fromBeginning = m_repeatQueueIndex == -1;
         for (int attempts = 0; attempts < count; ++attempts)
         {
             m_repeatQueueIndex = (m_repeatQueueIndex + 1 + count) % count;
+            if (!m_repeatQueue && !fromBeginning && m_repeatQueueIndex == 0)
+            {
+                m_repeatQueueIndex = -1;
+                return;
+            }
             QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
             if (!next.isNull())
             {
@@ -270,19 +283,19 @@ void VideoPlayerWidget::playNextQueued()
                 return;
             }
         }
-        return;
-    }
+        //return;
+    //}
 
-    while (!m_playbackQueue.isEmpty())
-    {
-        QPointer<DownloadEntity> next = m_playbackQueue.front();
-        m_playbackQueue.remove(0);
-        if (!next.isNull())
-        {
-            playDownloadEntity(next.data());
-            return;
-        }
-    }
+    //while (!m_playbackQueue.isEmpty())
+    //{
+    //    QPointer<DownloadEntity> next = m_playbackQueue.front();
+    //    m_playbackQueue.remove(0);
+    //    if (!next.isNull())
+    //    {
+    //        playDownloadEntity(next.data());
+    //        return;
+    //    }
+    //}
 }
 
 void VideoPlayerWidget::showPlaybackQueue()
@@ -322,13 +335,15 @@ void VideoPlayerWidget::showPlaybackQueue()
     });
     connect(playNext, &QPushButton::clicked, &dialog, [this, list, refresh]() {
         int row = list->currentRow();
-        if (row > 0 && row < m_playbackQueue.size())
-        {
-            auto item = m_playbackQueue.takeAt(row);
-            m_playbackQueue.prepend(item);
-            if (m_repeatQueueIndex >= 0)
-                m_repeatQueueIndex = (m_repeatQueueIndex + 1) % m_playbackQueue.size();
-        }
+        //if (row > 0 && row < m_playbackQueue.size())
+        //{
+        //    auto item = m_playbackQueue.takeAt(row);
+        //    m_playbackQueue.prepend(item);
+        //    if (m_repeatQueueIndex >= 0)
+        //        m_repeatQueueIndex = (m_repeatQueueIndex + 1) % m_playbackQueue.size();
+        //}
+        if (row >= 0 && row < m_playbackQueue.size())
+            m_repeatQueueIndex = row - 1;
         refresh();
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -469,7 +484,9 @@ void VideoPlayerWidget::playFile(QString fileName)
         Q_ASSERT(!fileName.isEmpty());
         m_currentFile.clear();
         FFmpegDecoder* decoder = getDecoder();
+        m_openingFile = true;
         decoder->openFile(fileName);
+        m_openingFile = false;
         m_currentFile = std::move(fileName);
         const bool fromPendingHeaderPaused = state() == PendingHeaderPaused;
         if (fromPendingHeaderPaused)
@@ -741,24 +758,27 @@ void VideoPlayerWidget::prepareToExit()
 
 void VideoPlayerWidget::onPlayingFinished()
 {
-    // A repeating queue takes precedence over repeating the current video.
-    if (m_repeatQueue && queuedCount() > 0)
+    if (!m_openingFile)
     {
-        playNextQueued();
-        return;
-    }
+        // A repeating queue takes precedence over repeating the current video.
+        if (m_repeatQueue && queuedCount() > 0)
+        {
+            playNextQueued();
+            return;
+        }
 
-    // In ordinary queue mode, queued items take precedence over Repeat playing.
-    if (queuedCount() > 0)
-    {
-        playNextQueued();
-        return;
-    }
+        // In ordinary queue mode, queued items take precedence over Repeat playing.
+        if (queuedCount() > 0)
+        {
+            playNextQueued();
+            return;
+        }
 
-    if (m_repeatedPlaying && !m_currentFile.isEmpty())
-    {
-        playFile(m_currentFile);
-        return;
+        if (m_repeatedPlaying && !m_currentFile.isEmpty())
+        {
+            playFile(m_currentFile);
+            return;
+        }
     }
 
     if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
@@ -855,11 +875,13 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
         if (m_repeatQueue)
         {
             m_repeatedPlaying = false;
-            m_repeatQueueIndex = -1;
+            //m_repeatQueueIndex = -1;
+            if (!getDecoder()->isFileLoaded())
+                playNextQueued();
         }
         else
         {
-            m_repeatQueueIndex = -1;
+            //m_repeatQueueIndex = -1;
         }
     }
     else if (chosen == queueAction) {
