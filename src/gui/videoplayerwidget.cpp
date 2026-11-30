@@ -255,7 +255,7 @@ int VideoPlayerWidget::queuedCount() const
     return count;
 }
 
-void VideoPlayerWidget::playNextQueued()
+bool VideoPlayerWidget::playNextQueued()
 {
     //if (m_repeatQueue)
     //{
@@ -264,26 +264,26 @@ void VideoPlayerWidget::playNextQueued()
         if (m_playbackQueue.isEmpty())
         {
             m_repeatQueueIndex = -1;
-            return;
+            return false;
         }
         const int count = m_playbackQueue.size();
         const bool fromBeginning = m_repeatQueueIndex == -1;
         for (int attempts = 0; attempts < count; ++attempts)
         {
-            m_repeatQueueIndex = (m_repeatQueueIndex + 1 + count) % count;
+            m_repeatQueueIndex = (m_repeatQueueIndex + 1) % count;
             if (!m_repeatQueue && !fromBeginning && m_repeatQueueIndex == 0)
             {
                 m_repeatQueueIndex = -1;
-                return;
+                return false;
             }
             QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
             if (!next.isNull())
             {
                 playDownloadEntity(next.data());
-                return;
+                return true;
             }
         }
-        //return;
+        return false;
     //}
 
     //while (!m_playbackQueue.isEmpty())
@@ -776,6 +776,8 @@ void VideoPlayerWidget::prepareToExit()
     m_repeatedPlaying = false;
     VERIFY(disconnect(getDecoder(), SIGNAL(playingFinished()), this, SLOT(onPlayingFinished())));
     //onPlayingFinished(); 
+    if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
+        m_videoWidget->fullScreen(false);
 }
 
 void VideoPlayerWidget::onPlayingFinished()
@@ -783,18 +785,8 @@ void VideoPlayerWidget::onPlayingFinished()
     if (!m_openingFile)
     {
         // A repeating queue takes precedence over repeating the current video.
-        if (m_repeatQueue && queuedCount() > 0)
-        {
-            playNextQueued();
+        if (playNextQueued())
             return;
-        }
-
-        // In ordinary queue mode, queued items take precedence over Repeat playing.
-        if (queuedCount() > 0)
-        {
-            playNextQueued();
-            return;
-        }
 
         if (m_repeatedPlaying && !m_currentFile.isEmpty())
         {

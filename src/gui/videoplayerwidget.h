@@ -62,7 +62,7 @@ public:
     void enqueueDownloadEntity(DownloadEntity* entity);
     void enqueueDownloadEntities(const QList<DownloadEntity*>& entities);
     void showPlaybackQueue();
-    void playNextQueued();
+    bool playNextQueued();
     int queuedCount() const;
     bool repeatQueue() const { return m_repeatQueue; }
 
