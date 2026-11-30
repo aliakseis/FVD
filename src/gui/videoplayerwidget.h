@@ -4,6 +4,7 @@
 #include <QPointer>
 
 #include <QVector>
+#include <QList>
 
 #include "downloadentity.h"
 #include "player/videoplayer.h"
@@ -58,14 +59,23 @@ public:
     void prepareToExit();
 
     void playDownloadEntity(DownloadEntity* entity, int rowNumber = 0);
+    void enqueueDownloadEntity(DownloadEntity* entity);
+    void enqueueDownloadEntities(const QList<DownloadEntity*>& entities);
+    void showPlaybackQueue();
+    bool playNextQueued();
+    int queuedCount() const;
+    bool repeatQueue() const { return m_repeatQueue; }
 
     Q_PROPERTY(QObjectList MRU READ MRU WRITE setMRU)
+    Q_PROPERTY(QObjectList playbackQueue READ playbackQueue WRITE setPlaybackQueue)
 
 private:
     void playFile(QString fileName);
     // serialization helpers
     QObjectList MRU() const;
     void setMRU(const QObjectList& ents);
+    QObjectList playbackQueue() const;
+    void setPlaybackQueue(const QObjectList& ents);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -117,6 +127,7 @@ private:
     VideoControl* m_controls;
     VideoProgressBar* m_progressBar;
     QString m_currentFile;
+    bool m_openingFile = false;
     QPointer<DownloadEntity> m_currentDownload;
     QPointer<DownloadEntity> m_selectedDownload;
     Spinner* m_spinner;
@@ -125,8 +136,11 @@ private:
     RemoteVideoEntity* m_currentEntity{};
     int m_selectedRowNumber = 0;
     bool m_repeatedPlaying = false;
+    bool m_repeatQueue = false;
+    int m_repeatQueueIndex = -1;
 
     QVector<QPointer<DownloadEntity>> m_mruList;
+    QVector<QPointer<DownloadEntity>> m_playbackQueue;
 };
 
 VideoPlayerWidget* VideoPlayerWidgetInstance();

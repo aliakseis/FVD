@@ -8,6 +8,11 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
+#include <QDialog>
+#include <QListWidget>
+#include <QDialogButtonBox>
+#include <QVBoxLayout>
+#include <QPushButton>
 
 #include "descriptionpanel.h"
 #include "downloadentity.h"
@@ -222,6 +227,108 @@ void VideoPlayerWidget::openVideoInBrowser(bool alt)
     }
 }
 
+void VideoPlayerWidget::enqueueDownloadEntity(DownloadEntity* entity)
+{
+    if (!entity) return;
+    m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
+    // In repeat-queue mode, new items are appended to the repeating cycle.
+
+    if (!getDecoder()->isFileLoaded())
+        playNextQueued();
+}
+
+void VideoPlayerWidget::enqueueDownloadEntities(const QList<DownloadEntity*>& entities)
+{
+    for (DownloadEntity* entity : entities)
+        if (entity)
+            m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
+
+    if (!getDecoder()->isFileLoaded())
+        playNextQueued();
+}
+
+int VideoPlayerWidget::queuedCount() const
+{
+    int count = 0;
+    for (const auto& item : m_playbackQueue)
+        if (!item.isNull()) ++count;
+    return count;
+}
+
+bool VideoPlayerWidget::playNextQueued()
+{
+    // Keep queue entries intact and cycle through the list. Start at the
+    // first item when playback entered the queue from outside it.
+    if (m_playbackQueue.isEmpty())
+    {
+        m_repeatQueueIndex = -1;
+        return false;
+    }
+    const int count = m_playbackQueue.size();
+    const bool fromBeginning = m_repeatQueueIndex == -1;
+    for (int attempts = 0; attempts < count; ++attempts)
+    {
+        m_repeatQueueIndex = (m_repeatQueueIndex + 1) % count;
+        if (!m_repeatQueue && !fromBeginning && m_repeatQueueIndex == 0)
+        {
+            m_repeatQueueIndex = -1;
+            return false;
+        }
+        QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
+        if (!next.isNull())
+        {
+            playDownloadEntity(next.data());
+            return true;
+        }
+    }
+    return false;
+}
+
+void VideoPlayerWidget::showPlaybackQueue()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Playback queue"));
+    dialog.resize(380, 420);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* list = new QListWidget(&dialog);
+    layout->addWidget(list);
+    auto refresh = [this, list]() {
+        list->clear();
+        for (const auto& item : m_playbackQueue)
+            if (!item.isNull()) list->addItem(item->videoTitle());
+    };
+    refresh();
+    auto* buttons = new QDialogButtonBox(&dialog);
+    auto* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::ActionRole);
+    auto* clear = buttons->addButton(tr("Clear"), QDialogButtonBox::ActionRole);
+    auto* playNext = buttons->addButton(tr("Play next"), QDialogButtonBox::ActionRole);
+    buttons->addButton(QDialogButtonBox::Close);
+    layout->addWidget(buttons);
+    connect(remove, &QPushButton::clicked, &dialog, [this, list, refresh]() {
+        int row = list->currentRow();
+        if (row >= 0 && row < m_playbackQueue.size())
+        {
+            m_playbackQueue.remove(row);
+            if (m_repeatQueueIndex >= row) --m_repeatQueueIndex;
+            if (m_repeatQueueIndex >= m_playbackQueue.size()) m_repeatQueueIndex = -1;
+        }
+        refresh();
+    });
+    connect(clear, &QPushButton::clicked, &dialog, [this, refresh]() {
+        m_playbackQueue.clear();
+        m_repeatQueueIndex = -1;
+        refresh();
+    });
+    connect(playNext, &QPushButton::clicked, &dialog, [this, list, refresh]() {
+        int row = list->currentRow();
+        if (row >= 0 && row < m_playbackQueue.size())
+            m_repeatQueueIndex = row - 1;
+        refresh();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.exec();
+}
+
 void VideoPlayerWidget::playDownloadEntity(DownloadEntity* entity, int rowNumber)
 {
     Q_ASSERT(entity);
@@ -356,7 +463,9 @@ void VideoPlayerWidget::playFile(QString fileName)
         Q_ASSERT(!fileName.isEmpty());
         m_currentFile.clear();
         FFmpegDecoder* decoder = getDecoder();
+        m_openingFile = true;
         decoder->openFile(fileName);
+        m_openingFile = false;
         m_currentFile = std::move(fileName);
         const bool fromPendingHeaderPaused = state() == PendingHeaderPaused;
         if (fromPendingHeaderPaused)
@@ -413,6 +522,27 @@ void VideoPlayerWidget::pauseVideo()
     {
         setState(Paused);
     }
+}
+
+QObjectList VideoPlayerWidget::playbackQueue() const
+{
+    QObjectList result;
+    for (const auto& o : qAsConst(m_playbackQueue))
+    {
+        if (o)
+            result.push_back(o);
+    }
+    return result;
+}
+
+void VideoPlayerWidget::setPlaybackQueue(const QObjectList& ents)
+{
+    QList<DownloadEntity*> deList;
+    std::transform(ents.begin(), ents.end(), std::back_inserter(deList),
+        [](QObject* const o) { return qobject_cast<DownloadEntity*>(o); });
+    deList.removeAll(nullptr);
+
+    m_playbackQueue = { deList.begin(), deList.end() };
 }
 
 bool VideoPlayerWidget::isPaused() { return (state() == Paused); }
@@ -623,19 +753,28 @@ void VideoPlayerWidget::updateLayout(bool fromPendingHeaderPaused /* = false*/)
 void VideoPlayerWidget::prepareToExit() 
 {
     m_repeatedPlaying = false;
-    onPlayingFinished(); 
+    VERIFY(disconnect(getDecoder(), SIGNAL(playingFinished()), this, SLOT(onPlayingFinished())));
+
+    if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
+        m_videoWidget->fullScreen(false);
 }
 
 void VideoPlayerWidget::onPlayingFinished()
 {
-    if (m_repeatedPlaying && !m_currentFile.isEmpty())
+    if (!m_openingFile)
     {
-        playFile(m_currentFile);
+        if (m_repeatedPlaying && !m_currentFile.isEmpty())
+        {
+            playFile(m_currentFile);
+            return;
+        }
+
+        if (playNextQueued())
+            return;
     }
-    else if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
-    {
+
+    if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
         m_videoWidget->fullScreen(false);
-    }
 }
 
 // TODO: not needed more, now seeking is using dynamic update
@@ -661,7 +800,15 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
     repeatAction->setCheckable(true);
     repeatAction->setChecked(m_repeatedPlaying);
 
+    QAction* repeatQueueAction = menu.addAction(tr("Repeat queue"));
+    repeatQueueAction->setCheckable(true);
+    repeatQueueAction->setChecked(m_repeatQueue);
+    repeatQueueAction->setEnabled(queuedCount() > 0 || m_repeatQueue);
+
     const bool isFullScreen = m_videoWidget && m_videoWidget->isFullScreen();
+
+    QAction* queueAction = menu.addAction(tr("Playback queue (%1)").arg(queuedCount()));
+    menu.addSeparator();
 
     // 2) "Full screen" / "Exit full screen" action
     QAction* fullScreenAction = menu.addAction(
@@ -711,8 +858,21 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
 
     // Handle the user's choice
     if (chosen == repeatAction) {
-        // Toggle the flag and the check state is already updated by Qt
         m_repeatedPlaying = repeatAction->isChecked();
+        if (m_repeatedPlaying)
+            m_repeatQueue = false;
+    }
+    else if (chosen == repeatQueueAction) {
+        m_repeatQueue = repeatQueueAction->isChecked();
+        if (m_repeatQueue)
+        {
+            m_repeatedPlaying = false;
+            if (!getDecoder()->isFileLoaded())
+                playNextQueued();
+        }
+    }
+    else if (chosen == queueAction) {
+        showPlaybackQueue();
     }
     else if (chosen == fullScreenAction) {
         if (isFullScreen)

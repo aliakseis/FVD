@@ -147,3 +147,18 @@ void LibraryQmlListener::onHandleDeleteAsynchronously(const QPointer<DownloadEnt
         }
     }
 }
+
+void LibraryQmlListener::onEnqueue(int index) const
+{
+    if (index >= 0)
+    {
+        int sourceRow = m_proxyModel->mapToSource(m_proxyModel->index(index, 0)).row();
+        auto* entity = qvariant_cast<DownloadEntity*>(m_model->index(sourceRow).data(LibraryModel::RoleEntity));
+        if (entity)
+            if (auto* player = VideoPlayerWidgetInstance())
+            {
+                player->enqueueDownloadEntity(entity);
+                MainWindow::Instance()->dockWidget()->setVisibilityState(CustomDockWidget::ShownDocked);
+            }
+    }
+}

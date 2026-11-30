@@ -146,6 +146,7 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
         menu.addAction(ui->actionResumeSelected);
         menu.addAction(ui->actionStopSelected);
         menu.addAction(ui->actionClearList);
+        QAction* enqueueSelected = menu.addAction(tr("Enqueue selected"));
 
         QAction* act = menu.exec(QCursor::pos());
         if (act == ui->actionPauseSelected)
@@ -193,6 +194,15 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
             deleteItems(ui->downloadsTreeView->selectionModel()->selectedRows(),
                         qApp->keyboardModifiers() & Qt::ShiftModifier);
         }
+        else if (act == enqueueSelected)
+        {
+            QList<DownloadEntity*> entities;
+            for (const QModelIndex& index : indexList) {
+                QModelIndex srcIdx = m_proxyModel->mapToSource(index);
+                if (auto* item = m_model->item(srcIdx.row())) entities.append(item);
+            }
+            if (auto* player = VideoPlayerWidgetInstance()) player->enqueueDownloadEntities(entities);
+        }
     }
     else
     {
@@ -221,6 +231,7 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
             menu.addAction(ui->actionShowInLibrary);
         }
         menu.addAction(ui->actionClearList);
+        QAction* enqueueAction = menu.addAction(tr("Enqueue"));
 
         QAction* act = menu.exec(QCursor::pos());
 
@@ -247,6 +258,10 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
         {
             bool deleteCompletely = (qApp->keyboardModifiers() & Qt::ShiftModifier) != 0;  // if shift pressed
             deleteItems(QModelIndexList() << index, deleteCompletely);
+        }
+        else if (act == enqueueAction)
+        {
+            if (auto* player = VideoPlayerWidgetInstance()) player->enqueueDownloadEntity(entity);
         }
     }
 }
