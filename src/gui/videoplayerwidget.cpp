@@ -257,45 +257,31 @@ int VideoPlayerWidget::queuedCount() const
 
 bool VideoPlayerWidget::playNextQueued()
 {
-    //if (m_repeatQueue)
-    //{
-        // Keep queue entries intact and cycle through the list. Start at the
-        // first item when playback entered the queue from outside it.
-        if (m_playbackQueue.isEmpty())
+    // Keep queue entries intact and cycle through the list. Start at the
+    // first item when playback entered the queue from outside it.
+    if (m_playbackQueue.isEmpty())
+    {
+        m_repeatQueueIndex = -1;
+        return false;
+    }
+    const int count = m_playbackQueue.size();
+    const bool fromBeginning = m_repeatQueueIndex == -1;
+    for (int attempts = 0; attempts < count; ++attempts)
+    {
+        m_repeatQueueIndex = (m_repeatQueueIndex + 1) % count;
+        if (!m_repeatQueue && !fromBeginning && m_repeatQueueIndex == 0)
         {
             m_repeatQueueIndex = -1;
             return false;
         }
-        const int count = m_playbackQueue.size();
-        const bool fromBeginning = m_repeatQueueIndex == -1;
-        for (int attempts = 0; attempts < count; ++attempts)
+        QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
+        if (!next.isNull())
         {
-            m_repeatQueueIndex = (m_repeatQueueIndex + 1) % count;
-            if (!m_repeatQueue && !fromBeginning && m_repeatQueueIndex == 0)
-            {
-                m_repeatQueueIndex = -1;
-                return false;
-            }
-            QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
-            if (!next.isNull())
-            {
-                playDownloadEntity(next.data());
-                return true;
-            }
+            playDownloadEntity(next.data());
+            return true;
         }
-        return false;
-    //}
-
-    //while (!m_playbackQueue.isEmpty())
-    //{
-    //    QPointer<DownloadEntity> next = m_playbackQueue.front();
-    //    m_playbackQueue.remove(0);
-    //    if (!next.isNull())
-    //    {
-    //        playDownloadEntity(next.data());
-    //        return;
-    //    }
-    //}
+    }
+    return false;
 }
 
 void VideoPlayerWidget::showPlaybackQueue()
@@ -335,13 +321,6 @@ void VideoPlayerWidget::showPlaybackQueue()
     });
     connect(playNext, &QPushButton::clicked, &dialog, [this, list, refresh]() {
         int row = list->currentRow();
-        //if (row > 0 && row < m_playbackQueue.size())
-        //{
-        //    auto item = m_playbackQueue.takeAt(row);
-        //    m_playbackQueue.prepend(item);
-        //    if (m_repeatQueueIndex >= 0)
-        //        m_repeatQueueIndex = (m_repeatQueueIndex + 1) % m_playbackQueue.size();
-        //}
         if (row >= 0 && row < m_playbackQueue.size())
             m_repeatQueueIndex = row - 1;
         refresh();
@@ -775,7 +754,7 @@ void VideoPlayerWidget::prepareToExit()
 {
     m_repeatedPlaying = false;
     VERIFY(disconnect(getDecoder(), SIGNAL(playingFinished()), this, SLOT(onPlayingFinished())));
-    //onPlayingFinished(); 
+
     if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
         m_videoWidget->fullScreen(false);
 }
@@ -784,15 +763,14 @@ void VideoPlayerWidget::onPlayingFinished()
 {
     if (!m_openingFile)
     {
-        // A repeating queue takes precedence over repeating the current video.
-        if (playNextQueued())
-            return;
-
         if (m_repeatedPlaying && !m_currentFile.isEmpty())
         {
             playFile(m_currentFile);
             return;
         }
+
+        if (playNextQueued())
+            return;
     }
 
     if ((m_videoWidget != nullptr) && m_videoWidget->isFullScreen())
@@ -889,13 +867,8 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
         if (m_repeatQueue)
         {
             m_repeatedPlaying = false;
-            //m_repeatQueueIndex = -1;
             if (!getDecoder()->isFileLoaded())
                 playNextQueued();
-        }
-        else
-        {
-            //m_repeatQueueIndex = -1;
         }
     }
     else if (chosen == queueAction) {
