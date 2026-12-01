@@ -157,7 +157,7 @@ void LibraryQmlListener::onEnqueue(int index) const
         if (entity)
             if (auto* player = VideoPlayerWidgetInstance())
             {
-                player->enqueueDownloadEntity(entity);
+                player->enqueueDownloadEntities({ entity });
                 MainWindow::Instance()->dockWidget()->setVisibilityState(CustomDockWidget::ShownDocked);
             }
     }

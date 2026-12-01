@@ -261,7 +261,8 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
         }
         else if (act == enqueueAction)
         {
-            if (auto* player = VideoPlayerWidgetInstance()) player->enqueueDownloadEntity(entity);
+            if (auto* player = VideoPlayerWidgetInstance())
+                player->enqueueDownloadEntities({ entity });
         }
     }
 }

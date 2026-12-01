@@ -227,24 +227,18 @@ void VideoPlayerWidget::openVideoInBrowser(bool alt)
     }
 }
 
-void VideoPlayerWidget::enqueueDownloadEntity(DownloadEntity* entity)
-{
-    if (!entity) return;
-    m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
-    // In repeat-queue mode, new items are appended to the repeating cycle.
-
-    if (!getDecoder()->isFileLoaded())
-        playNextQueued();
-}
-
 void VideoPlayerWidget::enqueueDownloadEntities(const QList<DownloadEntity*>& entities)
 {
+    bool added = false;
     for (DownloadEntity* entity : entities)
         if (entity)
+        {
+            added = true;
             m_playbackQueue.push_back(QPointer<DownloadEntity>(entity));
+        }
 
-    if (!getDecoder()->isFileLoaded())
-        playNextQueued();
+    if (added && !getDecoder()->isFileLoaded())
+        playNextQueued(true);
 }
 
 int VideoPlayerWidget::queuedCount() const
@@ -255,7 +249,7 @@ int VideoPlayerWidget::queuedCount() const
     return count;
 }
 
-bool VideoPlayerWidget::playNextQueued()
+bool VideoPlayerWidget::playNextQueued(bool force)
 {
     // Keep queue entries intact and cycle through the list. Start at the
     // first item when playback entered the queue from outside it.
@@ -264,8 +258,12 @@ bool VideoPlayerWidget::playNextQueued()
         m_repeatQueueIndex = -1;
         return false;
     }
-    const int count = m_playbackQueue.size();
+
     const bool fromBeginning = m_repeatQueueIndex == -1;
+    if (!force && fromBeginning && !m_repeatQueue)
+        return false;
+
+    const int count = m_playbackQueue.size();
     for (int attempts = 0; attempts < count; ++attempts)
     {
         m_repeatQueueIndex = (m_repeatQueueIndex + 1) % count;
@@ -769,7 +767,7 @@ void VideoPlayerWidget::onPlayingFinished()
             return;
         }
 
-        if (playNextQueued())
+        if (playNextQueued(false))
             return;
     }
 
@@ -868,7 +866,7 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
         {
             m_repeatedPlaying = false;
             if (!getDecoder()->isFileLoaded())
-                playNextQueued();
+                playNextQueued(true);
         }
     }
     else if (chosen == queueAction) {
