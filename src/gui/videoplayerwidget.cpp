@@ -292,7 +292,7 @@ void VideoPlayerWidget::showPlaybackQueue()
     layout->addWidget(list);
     auto refresh = [this, list]() {
         list->clear();
-        for (const auto& item : m_playbackQueue)
+        for (const auto& item : qAsConst(m_playbackQueue))
             if (!item.isNull()) list->addItem(item->videoTitle());
     };
     refresh();

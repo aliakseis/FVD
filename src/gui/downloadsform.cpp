@@ -197,7 +197,7 @@ void DownloadsForm::onDownloadsContextMenu(const QPoint& point)
         else if (act == enqueueSelected)
         {
             QList<DownloadEntity*> entities;
-            for (const QModelIndex& index : indexList) {
+            for (const QModelIndex& index : qAsConst(indexList)) {
                 QModelIndex srcIdx = m_proxyModel->mapToSource(index);
                 if (auto* item = m_model->item(srcIdx.row())) entities.append(item);
             }
