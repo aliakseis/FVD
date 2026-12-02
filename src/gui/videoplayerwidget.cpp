@@ -284,6 +284,7 @@ bool VideoPlayerWidget::playNextQueued(bool force)
 
 void VideoPlayerWidget::showPlaybackQueue()
 {
+    bool forcePlaying = false;
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Playback queue"));
     dialog.resize(380, 420);
@@ -302,13 +303,17 @@ void VideoPlayerWidget::showPlaybackQueue()
     auto* playNext = buttons->addButton(tr("Play next"), QDialogButtonBox::ActionRole);
     buttons->addButton(QDialogButtonBox::Close);
     layout->addWidget(buttons);
-    connect(remove, &QPushButton::clicked, &dialog, [this, list, refresh]() {
+    connect(remove, &QPushButton::clicked, &dialog, [this, list, refresh, &forcePlaying]() {
         int row = list->currentRow();
         if (row >= 0 && row < m_playbackQueue.size())
         {
             m_playbackQueue.remove(row);
-            if (m_repeatQueueIndex >= row) --m_repeatQueueIndex;
-            if (m_repeatQueueIndex >= m_playbackQueue.size()) m_repeatQueueIndex = -1;
+            if (m_repeatQueueIndex == row - 1)
+                forcePlaying = false;
+            if (m_repeatQueueIndex >= row)
+                --m_repeatQueueIndex;
+            if (m_repeatQueueIndex >= m_playbackQueue.size())
+                m_repeatQueueIndex = -1;
         }
         refresh();
     });
@@ -317,14 +322,19 @@ void VideoPlayerWidget::showPlaybackQueue()
         m_repeatQueueIndex = -1;
         refresh();
     });
-    connect(playNext, &QPushButton::clicked, &dialog, [this, list, refresh]() {
+    connect(playNext, &QPushButton::clicked, &dialog, [this, list, refresh, &forcePlaying]() {
         int row = list->currentRow();
         if (row >= 0 && row < m_playbackQueue.size())
+        {
             m_repeatQueueIndex = row - 1;
+            forcePlaying = true;
+        }
         refresh();
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     dialog.exec();
+    if (forcePlaying && !getDecoder()->isFileLoaded())
+        playNextQueued(true);
 }
 
 void VideoPlayerWidget::playDownloadEntity(DownloadEntity* entity, int rowNumber)
