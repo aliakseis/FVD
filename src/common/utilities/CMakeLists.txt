@@ -44,6 +44,7 @@ set(HEADERS
 	windowsfirewall.h
 	filesaveguard.h
 	filesystem_utils.h
+	OpenWithHelper.h
 )
 
 set(SOURCES
@@ -61,6 +62,7 @@ set(SOURCES
 	customutf8codec.cpp
 	windowsfirewall.cpp
 	filesystem_utils.cpp
+	OpenWithHelper.cpp
 )
 
 
@@ -98,5 +100,12 @@ if(APPLE)
 		Darwin
 	)
 endif(APPLE)
+
+if(WIN32)
+    target_link_libraries(Utilities PRIVATE shell32)
+elseif(APPLE)
+    set_source_files_properties(OpenWithHelper.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++")
+    target_link_libraries(Utilities PRIVATE "-framework AppKit")
+endif()
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY FOLDER "common")

@@ -26,6 +26,7 @@
 #include "videowidget.h"
 #include "customdockwidget.h"
 #include "utilities/filesystem_utils.h"
+#include "utilities/OpenWithHelper.h"
 
 VideoPlayerWidget* VideoPlayerWidgetInstance()
 {
@@ -829,15 +830,17 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
         showInFolderAction = menu.addAction(tr("Show in folder"));
         showInLibraryAction = menu.addAction(tr("Show in Library"));
     }
-    QAction* copyImageToClipboardAction = nullptr;
-    if (m_videoWidget != nullptr)
-    {
-        copyImageToClipboardAction = menu.addAction(tr("Copy image to Clipboard"));
-    }
     QAction* copyUrlToClipboardAction = nullptr;
     if (m_currentEntity != nullptr)
     {
         copyUrlToClipboardAction = menu.addAction(tr("Copy URL to Clipboard"));
+    }
+    QAction* copyImageToClipboardAction = nullptr;
+    QAction* openImageWithAction = nullptr;
+    if (m_videoWidget != nullptr)
+    {
+        copyImageToClipboardAction = menu.addAction(tr("Copy image to Clipboard"));
+        openImageWithAction = menu.addAction(tr("Open image with ..."));
     }
 
     std::map<QAction*, DownloadEntity*> recentEntities;
@@ -908,6 +911,14 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
         {
             QPixmap pixmap = m_videoWidget->toQPixmap();
             QApplication::clipboard()->setPixmap(pixmap, QClipboard::Clipboard);
+        }
+    }
+    else if (chosen == openImageWithAction)
+    {
+        if (m_videoWidget != nullptr)
+        {
+            QPixmap pixmap = m_videoWidget->toQPixmap();
+            utilities::openImageWith(pixmap.toImage());
         }
     }
     else if (chosen == copyUrlToClipboardAction)
