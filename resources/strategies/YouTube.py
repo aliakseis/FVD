@@ -51,12 +51,25 @@ from pytubefix import Search, YouTube
 
 from pytubefix.botGuard.bot_guard import NODE_PATH, VM_PATH
 
+from urllib.parse import urlparse, parse_qs
+from pytubefix import Search, YouTube, Playlist
+
 print("NODE_PATH =", NODE_PATH)
 print("VM_PATH   =", VM_PATH)
 
 import logging
 import traceback
 
+def _is_playlist_url(query):
+    try:
+        url = urlparse(query)
+        if not url.scheme:
+            return False
+
+        params = parse_qs(url.query)
+        return bool(params.get("list"))
+    except Exception:
+        return False
 
 def YouTube_search(
     query,
@@ -69,9 +82,17 @@ def YouTube_search(
 
     yt_watch = "https://www.youtube.com/watch?v="
 
+    playlist_mode = False
+
     try:
-        search = Search(query) #, 'WEB')
-        yt_videos = search.results
+        if _is_playlist_url(query):
+            playlist_mode = True
+            playlist = Playlist(query)
+            yt_videos = list(playlist.videos)
+            search = None
+        else:
+            search = Search(query)
+            yt_videos = search.results
     except Exception:
         logging.warning(
             'Search failed.\n' +
@@ -111,9 +132,11 @@ def YouTube_search(
                 i += 1
 
                 if i == num:
-
                     i = 0
 
+                    if playlist_mode:
+                        break
+            
                     yt_videos = (
                         search.get_next_results()
                     )
@@ -200,8 +223,10 @@ def YouTube_search(
         i += 1
 
         if i == num:
-
             i = 0
+
+            if playlist_mode:
+                break
 
             try:
                 yt_videos = (

@@ -48,6 +48,8 @@ from typing import Optional, Dict
 import urllib.request
 import urllib.error
 
+from urllib.parse import urlparse, parse_qs
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                   "Chrome/151.0.0.0 Safari/537.36",
@@ -56,6 +58,17 @@ HEADERS = {
     "Referer": "https://www.youtube.com/",
     "Connection": "keep-alive",
 }
+
+def _is_playlist_url(query):
+    try:
+        url = urlparse(query)
+        if not url.scheme:
+            return False
+
+        params = parse_qs(url.query)
+        return bool(params.get("list"))
+    except Exception:
+        return False
 
 def fetch_html(url: str, timeout: int = 10) -> str | None:
     req = urllib.request.Request(
@@ -192,26 +205,69 @@ def YT_DLP_search(query, order, searchLimit, page, strategy):
         }
         ydl_opts["remote_components"] = ["ejs:github"]
 
+    playlist_mode = _is_playlist_url(query)
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            search = ydl.extract_info(f'ytsearch{searchLimit}:{query}', download=False)
+
+            if playlist_mode:
+                search = ydl.extract_info(
+                    query,
+                    download=False
+                )
+            else:
+                search = ydl.extract_info(
+                    f'ytsearch{searchLimit}:{query}',
+                    download=False
+                )
+
     except Exception:
-        logging.warning('Search failed.\n' + traceback.format_exc())
+        logging.warning(
+            'Search failed.\n' +
+            traceback.format_exc()
+        )
         strategy.onSearchFinished([])
         return
 
     entities = []
-    yt_videos = search.get('entries') or []
+    yt_videos = list(
+        search.get('entries') or []
+    )
     ii = 0
     for yt_object in yt_videos:
         try:
             # basic fields from yt-dlp (may be lightweight because of extract_flat)
             title = yt_object.get("fulltitle") or yt_object.get("title")
-            webpage_url = yt_object.get("webpage_url") or yt_object.get("url")
+            webpage_url = (
+                yt_object.get("webpage_url")
+                or yt_object.get("url")
+            )
+
+            if (
+                playlist_mode
+                and webpage_url
+                and not webpage_url.startswith("http")
+            ):
+                webpage_url = (
+                    "https://www.youtube.com/watch?v=" +
+                    str(
+                        yt_object.get("id", "")
+                    )
+                )
             published = yt_object.get("upload_date")  # yt-dlp format YYYYMMDD or None
             duration = yt_object.get("duration")
             description = yt_object.get("description")
             vid = yt_object.get("id")
+
+            if (
+                playlist_mode
+                and not vid
+                and isinstance(
+                    yt_object.get("url"),
+                    str
+                )
+            ):
+                vid = yt_object.get("url")
             view_count = yt_object.get("view_count")
             thumbnail = yt_object.get("thumbnail")
 
