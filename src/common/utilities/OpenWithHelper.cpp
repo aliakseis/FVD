@@ -111,7 +111,7 @@ bool openImageWith(const QImage &image, QWidget *parent)
     }
 
     const QString filePath = tempFile.fileName();
-    tempFile.close(); // Release OS handle before saving or launching external apps
+    tempFile.close();
 
     if (!image.save(filePath, "PNG")) {
         QFile::remove(filePath);
@@ -119,13 +119,21 @@ bool openImageWith(const QImage &image, QWidget *parent)
         return false;
     }
 
+    if (!openFileWith(filePath, parent)) {
+        QFile::remove(filePath); // Clean up immediately if canceled or failed
+        return false;
+    }
+
     exportedTempFiles().append(filePath);
-    openFileWith(filePath, parent);
     return true;
 }
 
-void openFileWith(const QString &filePath, QWidget *parent)
+bool openFileWith(const QString &filePath, QWidget *parent) 
 {
+    if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+        return false;
+    }
+
 #if defined(Q_OS_WIN)
     const QString nativePath = QDir::toNativeSeparators(filePath);
     const std::wstring wPath = nativePath.toStdWString();
@@ -133,10 +141,11 @@ void openFileWith(const QString &filePath, QWidget *parent)
     OPENASINFO info = {};
     info.pcszFile = wPath.c_str();
     info.pcszClass = nullptr;
-    info.oaifInFlags = OAIF_EXEC; // One-time launch without altering global .png associations
+    info.oaifInFlags = OAIF_EXEC;
 
     HWND hwnd = parent ? reinterpret_cast<HWND>(parent->winId()) : nullptr;
-    SHOpenWithDialog(hwnd, &info);
+    const HRESULT hr = SHOpenWithDialog(hwnd, &info);
+    return SUCCEEDED(hr);
 
 #elif defined(Q_OS_MACOS)
     const auto apps = macCandidates(filePath);
@@ -151,7 +160,7 @@ void openFileWith(const QString &filePath, QWidget *parent)
     const QString chosen = QInputDialog::getItem(
         parent, QObject::tr("Open With"), QObject::tr("Choose an application:"), names, 0, false, &ok);
     if (!ok || chosen.isEmpty()) {
-        return;
+        return false;
     }
 
     QString appPath;
@@ -167,9 +176,10 @@ void openFileWith(const QString &filePath, QWidget *parent)
         }
     }
     if (appPath.isEmpty()) {
-        return;
+        return false;
     }
 
+    bool launched = false;
     @autoreleasepool {
         NSURL *fileUrl = [NSURL fileURLWithPath:filePath.toNSString()];
         NSURL *appUrl = [NSURL fileURLWithPath:appPath.toNSString()];
@@ -179,13 +189,15 @@ void openFileWith(const QString &filePath, QWidget *parent)
                                withApplicationAtURL:appUrl
                                       configuration:config
                                   completionHandler:nil];
+            launched = true;
         } else {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            [[NSWorkspace sharedWorkspace] openFile:filePath.toNSString() withApplication:appPath.toNSString()];
+            launched = [[NSWorkspace sharedWorkspace] openFile:filePath.toNSString() withApplication:appPath.toNSString()];
 #pragma clang diagnostic pop
         }
     }
+    return launched;
 
 #elif defined(Q_OS_LINUX)
     const auto apps = linuxCandidates(filePath);
@@ -200,30 +212,29 @@ void openFileWith(const QString &filePath, QWidget *parent)
     const QString chosen = QInputDialog::getItem(
         parent, QObject::tr("Open With"), QObject::tr("Choose an application:"), names, 0, false, &ok);
     if (!ok || chosen.isEmpty()) {
-        return;
+        return false;
     }
 
     if (chosen == customLabel) {
         const QString bin = QFileDialog::getOpenFileName(
             parent, QObject::tr("Select Executable"), QStringLiteral("/usr/bin"));
-        if (!bin.isEmpty()) {
-            QProcess::startDetached(bin, {filePath});
-        }
-        return;
+        return !bin.isEmpty() && QProcess::startDetached(bin, {filePath});
     }
 
     for (const auto &app : apps) {
         if (app.name == chosen) {
-            if (!QProcess::startDetached(QStringLiteral("gio"), {QStringLiteral("launch"), app.idOrExec, filePath})) {
-                QProcess::startDetached(QStringLiteral("gtk-launch"), {QFileInfo(app.idOrExec).fileName(), filePath});
+            if (QProcess::startDetached(QStringLiteral("gio"), {QStringLiteral("launch"), app.idOrExec, filePath})) {
+                return true;
             }
-            break;
+            return QProcess::startDetached(QStringLiteral("gtk-launch"), {QFileInfo(app.idOrExec).fileName(), filePath});
         }
     }
+    return false;
 
 #else
     Q_UNUSED(filePath);
     Q_UNUSED(parent);
+    return false;
 #endif
 }
 
