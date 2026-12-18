@@ -51,7 +51,7 @@ const char OpenInFolder[] = "OpenInFolder";
 const bool OpenInFolder_Default = true;
 
 const char EnableDarkMode[] = "EnableDarkMode";
-const bool EnableDarkMode_Default = false;
+const bool EnableDarkMode_Default = true;
 
 const char PlayerWidgetOnTheLeft[] = "PlayerWidgetOnTheLeft";
 const bool PlayerWidgetOnTheLeft_Default = false;
