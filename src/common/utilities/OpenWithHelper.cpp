@@ -1,14 +1,19 @@
 #include "OpenWithHelper.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QStringList>
 #include <QTemporaryFile>
+#include <QTimer>
+#include <algorithm>
+#include <vector>
 
 #if defined(Q_OS_WIN)
     #include <windows.h>
@@ -25,17 +30,116 @@
 
 namespace {
 
-QStringList &exportedTempFiles() {
-    static QStringList files;
+Q_LOGGING_CATEGORY(lcOpenWith, "app.openwith")
+
+struct TrackedTempFile {
+    QString path;
+    QDateTime initialModified;
+    qint64 initialSize = -1;
+
+    static TrackedTempFile fromPath(const QString &filePath) {
+        QFileInfo info(filePath);
+        return {filePath, info.lastModified(), info.size()};
+    }
+
+    bool wasModifiedExternally() const {
+        QFileInfo info(path);
+        if (!info.exists()) {
+            return false;
+        }
+        return info.lastModified() != initialModified || info.size() != initialSize;
+    }
+};
+
+#if defined(Q_OS_WIN)
+
+class WinTempFileReaper {
+public:
+    static WinTempFileReaper &instance() {
+        static WinTempFileReaper reaper;
+        return reaper;
+    }
+
+    void track(const QString &filePath) {
+        m_files.push_back(TrackedTempFile::fromPath(filePath));
+        qCDebug(lcOpenWith) << "Tracking temp file for cleanup:" << filePath;
+        if (!m_timer.isActive()) {
+            m_timer.start();
+        }
+    }
+
+    void sweep() {
+        m_files.erase(
+            std::remove_if(m_files.begin(), m_files.end(), [](const TrackedTempFile &entry) {
+                if (!QFileInfo::exists(entry.path)) {
+                    qCDebug(lcOpenWith) << "Temp file already removed externally:" << entry.path;
+                    return true;
+                }
+                if (entry.wasModifiedExternally()) {
+                    qCInfo(lcOpenWith) << "Abandoning deletion of modified temp file:" << entry.path;
+                    return true;
+                }
+                if (DeleteFileW(reinterpret_cast<LPCWSTR>(entry.path.utf16())) != 0) {
+                    qCDebug(lcOpenWith) << "Deleted unused temp file:" << entry.path;
+                    return true;
+                }
+                const DWORD err = GetLastError();
+                if (err != ERROR_SHARING_VIOLATION) {
+                    qCWarning(lcOpenWith) << "Unexpected error deleting temp file:" << entry.path << "Win32 error:" << err;
+                } else {
+                    qCDebug(lcOpenWith) << "Temp file still open in another process, will retry:" << entry.path;
+                }
+                return false;
+            }),
+            m_files.end());
+
+        if (m_files.empty() && m_timer.isActive()) {
+            m_timer.stop();
+        }
+    }
+
+private:
+    WinTempFileReaper() {
+        m_timer.setInterval(15000);
+        QObject::connect(&m_timer, &QTimer::timeout, [this]() { sweep(); });
+        qAddPostRoutine([]() {
+            qCDebug(lcOpenWith) << "Running final temp file sweep on exit";
+            WinTempFileReaper::instance().sweep();
+        });
+    }
+
+    QTimer m_timer;
+    std::vector<TrackedTempFile> m_files;
+};
+
+#else // macOS & Linux (POSIX)
+
+std::vector<TrackedTempFile> &posixTrackedFiles() {
+    static std::vector<TrackedTempFile> files;
     return files;
 }
 
-void cleanupExportedTempFiles() {
-    for (const QString &path : qAsConst(exportedTempFiles())) {
-        QFile::remove(path);
+void cleanupPosixFilesOnExit() {
+    qCDebug(lcOpenWith) << "Cleaning up" << posixTrackedFiles().size() << "tracked temp file(s) on exit";
+    for (const TrackedTempFile &entry : posixTrackedFiles()) {
+        if (!QFileInfo::exists(entry.path)) {
+            qCDebug(lcOpenWith) << "Temp file already removed externally:" << entry.path;
+            continue;
+        }
+        if (entry.wasModifiedExternally()) {
+            qCInfo(lcOpenWith) << "Abandoning deletion of modified temp file:" << entry.path;
+            continue;
+        }
+        if (QFile::remove(entry.path)) {
+            qCDebug(lcOpenWith) << "Deleted unmodified temp file:" << entry.path;
+        } else {
+            qCWarning(lcOpenWith) << "Failed to delete temp file on exit:" << entry.path;
+        }
     }
-    exportedTempFiles().clear();
+    posixTrackedFiles().clear();
 }
+
+#endif
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 struct AppEntry {
@@ -92,20 +196,16 @@ namespace utilities
 bool openImageWith(const QImage &image, QWidget *parent)
 {
     if (image.isNull()) {
+        qCWarning(lcOpenWith) << "openImageWith called with null QImage";
         return false;
     }
-
-    static bool cleanupRegistered = []() {
-        qAddPostRoutine(cleanupExportedTempFiles);
-        return true;
-    }();
-    Q_UNUSED(cleanupRegistered);
 
     const QString templatePath = QDir::tempPath() + QLatin1String("/qt_openwith_XXXXXX.png");
     QTemporaryFile tempFile(templatePath);
     tempFile.setAutoRemove(false);
 
     if (!tempFile.open()) {
+        qCWarning(lcOpenWith) << "Failed to create temp file with template:" << templatePath << "Error:" << tempFile.errorString();
         QMessageBox::warning(parent, QObject::tr("Error"), QObject::tr("Could not create temporary image file."));
         return false;
     }
@@ -114,23 +214,42 @@ bool openImageWith(const QImage &image, QWidget *parent)
     tempFile.close();
 
     if (!image.save(filePath, "PNG")) {
+        qCWarning(lcOpenWith) << "Failed to save QImage to temp file:" << filePath;
         QFile::remove(filePath);
         QMessageBox::warning(parent, QObject::tr("Error"), QObject::tr("Could not save temporary image."));
         return false;
     }
 
+    qCDebug(lcOpenWith) << "Saved temporary image:" << filePath << "(" << QFileInfo(filePath).size() << "bytes)";
+
+    TrackedTempFile tracked = TrackedTempFile::fromPath(filePath);
+
     if (!openFileWith(filePath, parent)) {
-        QFile::remove(filePath); // Clean up immediately if canceled or failed
+        qCDebug(lcOpenWith) << "Open With canceled or failed, immediately removing temp file:" << filePath;
+        QFile::remove(filePath);
         return false;
     }
 
-    exportedTempFiles().append(filePath);
+#if defined(Q_OS_WIN)
+    WinTempFileReaper::instance().track(filePath);
+#else
+    static bool cleanupRegistered = []() {
+        qAddPostRoutine(cleanupPosixFilesOnExit);
+        return true;
+    }();
+    Q_UNUSED(cleanupRegistered);
+
+    posixTrackedFiles().push_back(std::move(tracked));
+    qCDebug(lcOpenWith) << "Tracked temp file for exit cleanup:" << filePath;
+#endif
+
     return true;
 }
 
-bool openFileWith(const QString &filePath, QWidget *parent) 
+bool openFileWith(const QString &filePath, QWidget *parent)
 {
     if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+        qCWarning(lcOpenWith) << "openFileWith called with missing or empty path:" << filePath;
         return false;
     }
 
@@ -145,7 +264,16 @@ bool openFileWith(const QString &filePath, QWidget *parent)
 
     HWND hwnd = parent ? reinterpret_cast<HWND>(parent->winId()) : nullptr;
     const HRESULT hr = SHOpenWithDialog(hwnd, &info);
-    return SUCCEEDED(hr);
+    if (FAILED(hr)) {
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+            qCDebug(lcOpenWith) << "User canceled SHOpenWithDialog for:" << filePath;
+        } else {
+            qCWarning(lcOpenWith) << "SHOpenWithDialog failed for:" << filePath << "HRESULT:" << Qt::hex << hr;
+        }
+        return false;
+    }
+    qCInfo(lcOpenWith) << "Launched external app via SHOpenWithDialog for:" << filePath;
+    return true;
 
 #elif defined(Q_OS_MACOS)
     const auto apps = macCandidates(filePath);
@@ -160,6 +288,7 @@ bool openFileWith(const QString &filePath, QWidget *parent)
     const QString chosen = QInputDialog::getItem(
         parent, QObject::tr("Open With"), QObject::tr("Choose an application:"), names, 0, false, &ok);
     if (!ok || chosen.isEmpty()) {
+        qCDebug(lcOpenWith) << "User canceled application picker on macOS";
         return false;
     }
 
@@ -176,64 +305,85 @@ bool openFileWith(const QString &filePath, QWidget *parent)
         }
     }
     if (appPath.isEmpty()) {
+        qCDebug(lcOpenWith) << "No application selected on macOS";
         return false;
     }
-
     bool launched = false;
-    @autoreleasepool {
-        NSURL *fileUrl = [NSURL fileURLWithPath:filePath.toNSString()];
-        NSURL *appUrl = [NSURL fileURLWithPath:appPath.toNSString()];
-        if (@available(macOS 10.15, *)) {
-            NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
-            [[NSWorkspace sharedWorkspace] openURLs:@[fileUrl]
-                               withApplicationAtURL:appUrl
-                                      configuration:config
-                                  completionHandler:nil];
-            launched = true;
-        } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            launched = [[NSWorkspace sharedWorkspace] openFile:filePath.toNSString() withApplication:appPath.toNSString()];
-#pragma clang diagnostic pop
-        }
+    @autoreleasepool{
+    NSURL * fileUrl = [NSURL fileURLWithPath : filePath.toNSString()];
+    NSURL* appUrl = [NSURL fileURLWithPath : appPath.toNSString()];
+    if (@available(macOS 10.15,*)) {
+    NSWorkspaceOpenConfiguration* config = [NSWorkspaceOpenConfiguration configuration];
+    [[NSWorkspace sharedWorkspace]openURLs:@[fileUrl]
+    withApplicationAtURL:appUrl
+    configuration : config
+    completionHandler : nil];
+    launched = true;
     }
+     else {
+  #pragma clang diagnostic push
+  #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  launched = [[NSWorkspace sharedWorkspace]openFile:filePath.toNSString() withApplication : appPath.toNSString()];
+  #pragma clang diagnostic pop
+  }
+    }
+        if (launched) {
+            qCInfo(lcOpenWith) << "Launched" << appPath << "for:" << filePath;
+        }
+        else {
+            qCWarning(lcOpenWith) << "Failed to launch" << appPath << "for:" << filePath;
+        }
     return launched;
-
 #elif defined(Q_OS_LINUX)
     const auto apps = linuxCandidates(filePath);
     QStringList names;
-    for (const auto &app : apps) {
+    for (const auto& app : apps) {
         names << app.name;
     }
     const QString customLabel = QObject::tr("Custom Command...");
     names << customLabel;
-
     bool ok = false;
     const QString chosen = QInputDialog::getItem(
         parent, QObject::tr("Open With"), QObject::tr("Choose an application:"), names, 0, false, &ok);
     if (!ok || chosen.isEmpty()) {
+        qCDebug(lcOpenWith) << "User canceled application picker on Linux";
         return false;
     }
-
     if (chosen == customLabel) {
         const QString bin = QFileDialog::getOpenFileName(
             parent, QObject::tr("Select Executable"), QStringLiteral("/usr/bin"));
-        return !bin.isEmpty() && QProcess::startDetached(bin, {filePath});
+        if (bin.isEmpty()) {
+            return false;
+        }
+        const bool okLaunch = QProcess::startDetached(bin, { filePath });
+        if (okLaunch) {
+            qCInfo(lcOpenWith) << "Launched custom executable" << bin << "for:" << filePath;
+        }
+        else {
+            qCWarning(lcOpenWith) << "Failed to launch custom executable" << bin << "for:" << filePath;
+        }
+        return okLaunch;
     }
-
-    for (const auto &app : apps) {
+    for (const auto& app : apps) {
         if (app.name == chosen) {
-            if (QProcess::startDetached(QStringLiteral("gio"), {QStringLiteral("launch"), app.idOrExec, filePath})) {
+            if (QProcess::startDetached(QStringLiteral("gio"), { QStringLiteral("launch"), app.idOrExec, filePath })) {
+                qCInfo(lcOpenWith) << "Launched" << app.idOrExec << "via gio for:" << filePath;
                 return true;
             }
-            return QProcess::startDetached(QStringLiteral("gtk-launch"), {QFileInfo(app.idOrExec).fileName(), filePath});
+            const QString desktopId = QFileInfo(app.idOrExec).fileName();
+            if (QProcess::startDetached(QStringLiteral("gtk-launch"), { desktopId, filePath })) {
+                qCInfo(lcOpenWith) << "Launched" << desktopId << "via gtk-launch for:" << filePath;
+                return true;
+            }
+            qCWarning(lcOpenWith) << "Failed to launch desktop entry" << app.idOrExec << "for:" << filePath;
+            return false;
         }
     }
     return false;
-
 #else
     Q_UNUSED(filePath);
     Q_UNUSED(parent);
+    qCWarning(lcOpenWith) << "openFileWith is not supported on this platform";
     return false;
 #endif
 }
