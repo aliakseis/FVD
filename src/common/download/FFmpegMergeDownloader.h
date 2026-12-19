@@ -134,8 +134,6 @@ private:
 
     std::atomic<qint64> m_totalFileSize{ -1 };
 
-    std::atomic<qint64> m_expectedFileSize{ -1 };
-
     std::atomic<int> m_speedLimit{ 0 };
 
     // ---------------------------------------------------------------------

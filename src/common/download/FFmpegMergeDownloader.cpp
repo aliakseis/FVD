@@ -197,6 +197,12 @@ struct FFmpegMergeDownloader::OutputContext
             ctx->owner->notifyStart(QByteArray(reinterpret_cast<const char*>(buffer), notifySize));
         }
 
+        auto prev = ctx->owner->m_totalFileSize.load(std::memory_order_relaxed);
+        while (prev < ctx->virtualSize &&
+            !ctx->owner->m_totalFileSize.compare_exchange_weak(
+                prev, ctx->virtualSize, std::memory_order_relaxed)) {
+            // Empty body 
+        }
         ctx->reportProgress();
         return size;
     }
@@ -377,7 +383,6 @@ void FFmpegMergeDownloader::setTotalFileSize(qint64 value) { m_totalFileSize.sto
 
 void FFmpegMergeDownloader::setExpectedFileSize(qint64 expected_size)
 {
-    m_expectedFileSize.store(expected_size);
     if (expected_size > 0)
         m_totalFileSize.store(expected_size);
 }
