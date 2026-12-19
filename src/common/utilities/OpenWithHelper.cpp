@@ -53,44 +53,76 @@ struct TrackedTempFile {
 
 #if defined(Q_OS_WIN)
 
+bool isFileOpenByOtherApp(const QString& filePath) {
+    HANDLE h = CreateFileW(
+        reinterpret_cast<LPCWSTR>(filePath.utf16()),
+        GENERIC_READ,
+        0, // Exclusive access: fails with ERROR_SHARING_VIOLATION if any handle is open
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+
+    if (h != INVALID_HANDLE_VALUE) {
+        CloseHandle(h);
+        return false;
+    }
+
+    return GetLastError() == ERROR_SHARING_VIOLATION;
+}
+
 class WinTempFileReaper {
 public:
-    static WinTempFileReaper &instance() {
+    static WinTempFileReaper& instance() {
         static WinTempFileReaper reaper;
         return reaper;
     }
 
-    void track(const QString &filePath) {
+    void track(const QString& filePath) {
+        const auto alreadyTracked = std::any_of(m_files.begin(), m_files.end(),
+            [&filePath](const TrackedTempFile& f) { return f.path == filePath; });
+        if (alreadyTracked) {
+            return;
+        }
+
         m_files.push_back(TrackedTempFile::fromPath(filePath));
-        qCDebug(lcOpenWith) << "Tracking temp file for cleanup:" << filePath;
+        qCDebug(lcOpenWith) << "Tracking temp file (" << m_files.size() << "active):" << filePath;
+
         if (!m_timer.isActive()) {
-            m_timer.start();
+            QMetaObject::invokeMethod(&m_timer, "start", Qt::QueuedConnection);
         }
     }
 
     void sweep() {
         m_files.erase(
-            std::remove_if(m_files.begin(), m_files.end(), [](const TrackedTempFile &entry) {
+            std::remove_if(m_files.begin(), m_files.end(), [](const TrackedTempFile& entry) {
                 if (!QFileInfo::exists(entry.path)) {
                     qCDebug(lcOpenWith) << "Temp file already removed externally:" << entry.path;
                     return true;
                 }
+
+                // 1. Check if still open by external app
+                if (isFileOpenByOtherApp(entry.path)) {
+                    qCDebug(lcOpenWith) << "Temp file still open in external app, will retry:" << entry.path;
+                    return false;
+                }
+
+                // 2. Check if modified after external app closed it
                 if (entry.wasModifiedExternally()) {
                     qCInfo(lcOpenWith) << "Abandoning deletion of modified temp file:" << entry.path;
                     return true;
                 }
+
+                // 3. Delete if closed and unmodified
                 if (DeleteFileW(reinterpret_cast<LPCWSTR>(entry.path.utf16())) != 0) {
-                    qCDebug(lcOpenWith) << "Deleted unused temp file:" << entry.path;
+                    qCDebug(lcOpenWith) << "Deleted unmodified temp file:" << entry.path;
                     return true;
                 }
+
                 const DWORD err = GetLastError();
-                if (err != ERROR_SHARING_VIOLATION) {
-                    qCWarning(lcOpenWith) << "Unexpected error deleting temp file:" << entry.path << "Win32 error:" << err;
-                } else {
-                    qCDebug(lcOpenWith) << "Temp file still open in another process, will retry:" << entry.path;
-                }
+                qCWarning(lcOpenWith) << "Failed to delete closed temp file:" << entry.path << "Win32 error:" << err;
                 return false;
-            }),
+                }),
             m_files.end());
 
         if (m_files.empty() && m_timer.isActive()) {
@@ -105,7 +137,7 @@ private:
         qAddPostRoutine([]() {
             qCDebug(lcOpenWith) << "Running final temp file sweep on exit";
             WinTempFileReaper::instance().sweep();
-        });
+            });
     }
 
     QTimer m_timer;
