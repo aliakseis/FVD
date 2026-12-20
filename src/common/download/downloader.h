@@ -32,8 +32,7 @@ struct SpeedCalculation
 {
     QTime previous_time;
     qint64 previous_progress;
-    double speed;
-    SpeedCalculation() : previous_progress(0), speed(0) {}
+    SpeedCalculation() : previous_progress(0) {}
 }; // SpeedCalculation
 
 
@@ -789,11 +788,11 @@ private:
         int calculation_interval = speed_calculation_.previous_time.msecsTo(current_time);
         if (calculation_interval > 1000)
         {
-            speed_calculation_.speed = (current - speed_calculation_.previous_progress) * 1000. / calculation_interval;
+            const auto speed = ((current - speed_calculation_.previous_progress) * 1000) / calculation_interval;
             speed_calculation_.previous_progress = current;
             speed_calculation_.previous_time = current_time;
 
-            observer_->onSpeed(speed_calculation_.speed); // update speed only when changed
+            observer_->onSpeed(speed); // update speed only when changed
         }
     }
 

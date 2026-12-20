@@ -288,20 +288,18 @@ struct FFmpegMergeDownloader::OutputContext
             return;
         }
 
-        if (now - lastReportMs < 100 && bytesWritten - lastReportedBytes < 64 * 1024)
-        {
-            return;
-        }
-
-        lastReportedBytes = bytesWritten;
-        lastReportMs = now;
+        //if (now - lastReportMs < 100 && bytesWritten - lastReportedBytes < 64 * 1024)
+        //{
+        //    return;
+        //}
 
         owner->notifyProgress(bytesWritten);
 
-        if (now > 0)
+        if (now - lastReportMs > 1000)
         {
-            const qint64 speed =
-                static_cast<qint64>((static_cast<double>(bytesWritten) * 1000.0) / static_cast<double>(now));
+            const auto speed = ((bytesWritten - lastReportedBytes) * 1000) / (now - lastReportMs);
+            lastReportedBytes = bytesWritten;
+            lastReportMs = now;
 
             owner->notifySpeed(speed);
         }
