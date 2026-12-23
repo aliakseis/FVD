@@ -17,6 +17,7 @@
 #include "descriptionpanel.h"
 #include "downloadentity.h"
 #include "global_functions.h"
+#include "libraryform.h"
 #include "mainwindow.h"
 #include "player/ffmpegdecoder.h"
 #include "playerheader.h"
@@ -828,7 +829,10 @@ void VideoPlayerWidget::onCustomContextMenuRequested(const QPoint& pos)
     if (DownloadEntity* download = m_currentDownload ? m_currentDownload : m_selectedDownload)
     {
         showInFolderAction = menu.addAction(tr("Show in folder"));
-        showInLibraryAction = menu.addAction(tr("Show in Library"));
+        if (MainWindow::Instance()->libraryForm()->exists(download))
+        {
+            showInLibraryAction = menu.addAction(tr("Show in Library"));
+        }
     }
     QAction* copyUrlToClipboardAction = nullptr;
     if (m_currentEntity != nullptr)
