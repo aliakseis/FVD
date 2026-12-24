@@ -58,7 +58,7 @@ public:
 
     void prepareToExit();
 
-    void playDownloadEntity(DownloadEntity* entity, int rowNumber = 0);
+    void playDownloadEntity(DownloadEntity* entity, int rowNumber = 0, bool inQueue = false);
     void enqueueDownloadEntities(const QList<DownloadEntity*>& entities);
     void showPlaybackQueue();
     bool playNextQueued(bool force);

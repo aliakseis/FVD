@@ -277,7 +277,7 @@ bool VideoPlayerWidget::playNextQueued(bool force)
         QPointer<DownloadEntity> next = m_playbackQueue.at(m_repeatQueueIndex);
         if (!next.isNull())
         {
-            playDownloadEntity(next.data());
+            playDownloadEntity(next.data(), 0, true);
             return true;
         }
     }
@@ -339,10 +339,15 @@ void VideoPlayerWidget::showPlaybackQueue()
         playNextQueued(true);
 }
 
-void VideoPlayerWidget::playDownloadEntity(DownloadEntity* entity, int rowNumber)
+void VideoPlayerWidget::playDownloadEntity(DownloadEntity* entity, int rowNumber, bool inQueue)
 {
     Q_ASSERT(entity);
     m_selectedRowNumber = rowNumber;
+    if (!inQueue)
+    {
+        m_repeatQueueIndex = -1;
+        m_repeatQueue = false;
+    }
     m_currentEntity = entity->getParent();
     emit playDownloadEntityAsynchronously(entity);
 }
