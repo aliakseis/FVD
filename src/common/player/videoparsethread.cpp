@@ -3,7 +3,6 @@
 #include "displaythread.h"
 #include "interlockedadd.h"
 #include "utilities/logger.h"
-#include "utilities/loggertag.h"
 
 extern "C"
 {
@@ -64,7 +63,7 @@ void VideoParseThread::seek()
 
 void VideoParseThread::run()
 {
-    TAG("ffmpeg_threads") << "Video thread started";
+    qCDebug(ffmpeg_threads) << "Video thread started";
     AVPacket packet;
 
     m_ffmpeg->m_videoStartClock = getCurrentTime();
@@ -234,7 +233,7 @@ void VideoParseThread::run()
                     InterlockedAdd(m_ffmpeg->m_videoStartClock, 1.);  // adjust clock
                 }
 
-                TAG("ffmpeg_sync") << "Hard skip frame";
+                qCDebug(ffmpeg_sync) << "Hard skip frame";
 
                 // pause
                 if (m_ffmpeg->m_isPaused && !m_isSeekingWhilePaused)
@@ -301,7 +300,7 @@ void VideoParseThread::run()
                 }
                 else
                 {
-                    TAG("ffmpeg_sync") << "Frame wait abandoned";
+                    qCDebug(ffmpeg_sync) << "Frame wait abandoned";
                 }
             }
             frameFinished = avcodec_receive_frame(m_ffmpeg->m_videoCodecContext, m_ffmpeg->m_videoFrame) == 0;

@@ -33,7 +33,6 @@
 #include "utilities/customutf8codec.h"
 #include "utilities/event_timer.h"
 #include "utilities/filesaveguard.h"
-#include "utilities/loggertag.h"
 #include "utilities/modeldeserializer.h"
 #include "utilities/modelserializer.h"
 #include "utilities/translation.h"

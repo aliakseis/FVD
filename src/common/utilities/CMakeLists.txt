@@ -27,7 +27,6 @@ set(HEADERS
 	credsretriever.h
 	errorcode.h
 	logger.h
-	loggertag.h
 	qttranslation.h
 	singleton.h
 	translation.h
@@ -52,7 +51,6 @@ set(SOURCES
 	errorcode.cpp
 	event_timer.cpp
 	logger.cpp
-	loggertag.cpp
 	translation.cpp
 	translatable.cpp
 	utils.cpp

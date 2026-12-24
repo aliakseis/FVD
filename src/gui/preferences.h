@@ -6,7 +6,6 @@
 
 #include "ui_utils/tabbeddialogcombo.h"
 #include "utilities/logger.h"
-#include "utilities/loggertag.h"
 
 class QListWidgetItem;
 class QListWidget;

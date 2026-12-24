@@ -1,7 +1,6 @@
 #include "parsethread.h"
 
 #include "audioparsethread.h"
-#include "utilities/loggertag.h"
 #include "videoparsethread.h"
 
 extern "C"
@@ -34,7 +33,7 @@ bool ParseThread::readFrame(AVPacket* packet)
             (parent->m_bytesLimiter >= 0 && parent->m_bytesLimiter - parent->m_bytesCurrent < PLAYBACK_AVPACKET_MAX) ||
             (parent->m_bytesLimiter >= 0 && longSleepTime > 0 && m_seekDuration < 0))  // 512kb move
         {
-            TAG("ffmpeg_readpacket_limitation")
+            qCDebug(ffmpeg_readpacket_limitation)
                 << "Wait downloading limitation = "
                 << PLAYBACK_AVPACKET_MAX - (parent->m_bytesLimiter - parent->m_bytesCurrent);
 
@@ -64,7 +63,7 @@ bool ParseThread::readFrame(AVPacket* packet)
         if (packet->size > packet_max)
         {
             packet_max = packet->size;
-            TAG("ffmpeg_readpacket") << "Maximum packet size = " << packet_max;
+            qCDebug(ffmpeg_readpacket) << "Maximum packet size = " << packet_max;
         }
 
         reader_eof = false;
@@ -78,7 +77,7 @@ bool ParseThread::readFrame(AVPacket* packet)
 
 void ParseThread::run()
 {
-    TAG("ffmpeg_threads") << "Parse thread started";
+    qCDebug(ffmpeg_threads) << "Parse thread started";
     auto* parent = static_cast<FFmpegDecoder*>(this->parent());
     AVPacket packet;
     bool eof = false;
@@ -155,7 +154,7 @@ void ParseThread::run()
                     videoPacketsQueueIsEmpty && ((parent->m_seekFlags & 0x9) == 0x9) ||
                     audioPacketsQueueIsEmpty && ((parent->m_seekFlags & 0x6) == 0x6))
                 {
-                    TAG("ffmpeg_threads") << "Parse thread closes playing";
+                    qCDebug(ffmpeg_threads) << "Parse thread closes playing";
                     parent->close();
                 }
 
@@ -169,7 +168,7 @@ void ParseThread::run()
 
     parent->m_downloadLockerWait.wakeAll();
  
-    TAG("ffmpeg_threads") << "Decoding ended";
+    qCDebug(ffmpeg_threads) << "Decoding ended";
 }
 
 void ParseThread::sendSeekPacket()
@@ -181,12 +180,12 @@ void ParseThread::sendSeekPacket()
     if (m_seekDuration >= 0 && ((((parent->m_seekFlags & 0x10) != 0) && ((parent->m_seekFlags & 0x20) != 0)) ||
                                 parent->m_seekFlags == 0x00))  // seeking flags reset
     {
-        TAG("ffmpeg_seek") << "Begin seek";
+        qCDebug(ffmpeg_seek) << "Begin seek";
 
         if (avformat_seek_file(parent->m_formatContext, parent->m_videoStreamNumber, 0, m_seekDuration, m_seekDuration,
                                AVSEEK_FLAG_FRAME) < 0)
         {
-            TAG("ffmpeg_seek") << "Seek failed";
+            qCDebug(ffmpeg_seek) << "Seek failed";
             return;
         }
 
@@ -257,7 +256,7 @@ void ParseThread::fixDuration()
 
         if (avformat_seek_file(parent->m_formatContext, parent->m_videoStreamNumber, 0, 0, 0, AVSEEK_FLAG_FRAME) < 0)
         {
-            TAG("ffmpeg_seek") << "Seek failed";
+            qCDebug(ffmpeg_seek) << "Seek failed";
             return;
         }
     }

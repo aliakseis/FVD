@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDebug>
+#include <QLoggingCategory>
 
 #include <QEventLoop>
 #include <QFile>
@@ -35,6 +36,19 @@ enum
 #include "fqueue.h"
 #include "videoframe.h"
 #include "vqueue.h"
+
+
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_threads)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_sync)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_readpacket_limitation)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_readpacket)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_seek)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_audio)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_closing)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_opening)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_pause)
+Q_DECLARE_LOGGING_CATEGORY(ffmpeg_getframe)
+
 
 void preciseSleep(double sec);
 double getCurrentTime();

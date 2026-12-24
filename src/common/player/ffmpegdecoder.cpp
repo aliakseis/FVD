@@ -15,7 +15,6 @@
 #include "parsethread.h"
 #include "timelimiterthread.h"
 #include "utilities/logger.h"
-#include "utilities/loggertag.h"
 #include "videodisplay.h"
 #include "videoparsethread.h"
 
@@ -26,6 +25,19 @@ extern "C"
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
+
+
+Q_LOGGING_CATEGORY(ffmpeg_threads, "ffmpeg.threads")
+Q_LOGGING_CATEGORY(ffmpeg_sync, "ffmpeg.sync")
+Q_LOGGING_CATEGORY(ffmpeg_readpacket_limitation, "ffmpeg.readpacket limitation")
+Q_LOGGING_CATEGORY(ffmpeg_readpacket, "ffmpeg.readpacket")
+Q_LOGGING_CATEGORY(ffmpeg_seek, "ffmpeg.seek")
+Q_LOGGING_CATEGORY(ffmpeg_audio, "ffmpeg.audio")
+Q_LOGGING_CATEGORY(ffmpeg_closing, "ffmpeg.closing")
+Q_LOGGING_CATEGORY(ffmpeg_opening, "ffmpeg.opening")
+Q_LOGGING_CATEGORY(ffmpeg_pause, "ffmpeg.pause")
+Q_LOGGING_CATEGORY(ffmpeg_getframe, "ffmpeg.getframe")
+
 
 static int InterruptionRequested(void* ptr)
 {
@@ -193,12 +205,12 @@ void FFmpegDecoder::resetVariables()
 
     m_downloading = false;
 
-    TAG("ffmpeg_closing") << "Variables reset";
+    qCDebug(ffmpeg_closing) << "Variables reset";
 }
 
 void FFmpegDecoder::close(bool isBlocking)
 {
-    TAG("ffmpeg_closing") << "Start file closing";
+    qCDebug(ffmpeg_closing) << "Start file closing";
 
     QThread* current_thread = QThread::currentThread();
     if (current_thread == m_mainVideoThread || current_thread == m_mainAudioThread ||
@@ -214,7 +226,7 @@ void FFmpegDecoder::close(bool isBlocking)
 
     m_isStopping.store(true);
 
-    TAG("ffmpeg_closing") << "Aborting threads";
+    qCDebug(ffmpeg_closing) << "Aborting threads";
     if (m_mainVideoThread != nullptr)
     {
         m_mainVideoThread->setAbort();
@@ -238,7 +250,7 @@ void FFmpegDecoder::close(bool isBlocking)
 
     QThread::yieldCurrentThread();
 
-    TAG("ffmpeg_closing") << "Closing threads";
+    qCDebug(ffmpeg_closing) << "Closing threads";
     if (isBlocking)
     {
         if (m_mainVideoThread != nullptr)
@@ -287,7 +299,7 @@ void FFmpegDecoder::close(bool isBlocking)
     cleanup();
     if (isFileReallyClosed)
     {
-        TAG("ffmpeg_closing") << "File was opened. Emit file closing signal";
+        qCDebug(ffmpeg_closing) << "File was opened. Emit file closing signal";
         emit fileReleased(m_setDefaultImageOnClose);
     }
     emit decoderClosed();
@@ -299,7 +311,7 @@ void FFmpegDecoder::cleanup()
     m_audioPacketsQueue.clear();
     m_videoPacketsQueue.clear();
 
-    TAG("ffmpeg_closing") << "Closing old vars";
+    qCDebug(ffmpeg_closing) << "Closing old vars";
 
     delete m_mainVideoThread;
     delete m_mainAudioThread;
@@ -352,7 +364,7 @@ void FFmpegDecoder::cleanup()
         avformat_close_input(&m_formatContext);
     }
 
-    TAG("ffmpeg_closing") << "Old file closed";
+    qCDebug(ffmpeg_closing) << "Old file closed";
 
     resetVariables();
 }
@@ -422,7 +434,7 @@ bool FFmpegDecoder::openAudioProcessing()
                 qCritical() << "[FFMPEG] unable to start audio stream";
             }
             m_audioSettings.frequency = Pa_GetStreamInfo(m_stream)->sampleRate;
-            TAG("ffmpeg_audio") << "Audio sample rate = " << m_audioSettings.frequency;
+            qCDebug(ffmpeg_audio) << "Audio sample rate = " << m_audioSettings.frequency;
             return true;
         }
     }
@@ -460,7 +472,7 @@ bool FFmpegDecoder::openInputFile(const QString& file)
         qWarning() << "Couldn't open '" + file + "' error:" << error;
         return false;
     }
-    TAG("ffmpeg_opening") << "Opening '" + file + "' video/audio file...";
+    qCDebug(ffmpeg_opening) << "Opening '" + file + "' video/audio file...";
     return true;
 }
 
@@ -470,7 +482,7 @@ bool FFmpegDecoder::retrieveStreamInfo()
     {
         avformat_free_context(m_formatContext);
         m_formatContext = nullptr;
-        TAG("ffmpeg_opening") << "Couldn't find stream information";
+        qCDebug(ffmpeg_opening) << "Couldn't find stream information";
         return false;
     }
     return true;
@@ -514,7 +526,7 @@ void FFmpegDecoder::setStreamDuration()
         }
     }
     else {
-        TAG("ffmpeg_opening") << "No video / audio stream";
+        qCDebug(ffmpeg_opening) << "No video / audio stream";
     }
 }
 
@@ -522,7 +534,7 @@ bool FFmpegDecoder::setupCodecContexts()
 {
     if (m_videoStreamNumber >= 0)
     {
-        TAG("ffmpeg_opening") << "Video stream number: " << m_videoStreamNumber;
+        qCDebug(ffmpeg_opening) << "Video stream number: " << m_videoStreamNumber;
         m_videoCodecContext = avcodec_alloc_context3(nullptr);
         if (!m_videoCodecContext || avcodec_parameters_to_context(m_videoCodecContext, m_videoStream->codecpar) < 0)
         {
@@ -534,7 +546,7 @@ bool FFmpegDecoder::setupCodecContexts()
 
     if (m_audioStreamNumber >= 0)
     {
-        TAG("ffmpeg_opening") << "Audio stream number: " << m_audioStreamNumber;
+        qCDebug(ffmpeg_opening) << "Audio stream number: " << m_audioStreamNumber;
         m_audioCodecContext = avcodec_alloc_context3(nullptr);
         if (!m_audioCodecContext || avcodec_parameters_to_context(m_audioCodecContext, m_audioStream->codecpar) < 0)
         {
@@ -596,7 +608,7 @@ void FFmpegDecoder::allocateFrames()
  */
 void FFmpegDecoder::play(bool isPaused)
 {
-    TAG("ffmpeg_opening") << "Starting playing";
+    qCDebug(ffmpeg_opening) << "Starting playing";
 
     m_isPaused = isPaused;
 
@@ -608,7 +620,7 @@ void FFmpegDecoder::play(bool isPaused)
     // Sync threads
     if (!m_isReadReady)
     {
-        TAG("ffmpeg_opening") << "Waiting for the file to be opened";
+        qCDebug(ffmpeg_opening) << "Waiting for the file to be opened";
         m_loadedEventLoop.exec();
     }
     // Starting parse thread
@@ -616,7 +628,7 @@ void FFmpegDecoder::play(bool isPaused)
     {
         m_isPlaying = true;
         m_mainParseThread = new ParseThread(this);
-        TAG("ffmpeg_opening") << "Playing";
+        qCDebug(ffmpeg_opening) << "Playing";
         m_mainParseThread->start();
     }
 }
@@ -760,14 +772,14 @@ bool FFmpegDecoder::pauseResume()
 
     if (m_isPaused)
     {
-        TAG("ffmpeg_pause") << "Unpause";
-        TAG("ffmpeg_pause") << "Move >> " << getCurrentTime() - m_pauseTimer;
+        qCDebug(ffmpeg_pause) << "Unpause";
+        qCDebug(ffmpeg_pause) << "Move >> " << getCurrentTime() - m_pauseTimer;
         InterlockedAdd(m_videoStartClock, getCurrentTime() - m_pauseTimer);
         m_isPaused = false;
     }
     else
     {
-        TAG("ffmpeg_pause") << "Pause";
+        qCDebug(ffmpeg_pause) << "Pause";
         m_isPaused = true;
         m_videoFramesCV.wakeAll();
         m_pauseTimer = getCurrentTime();
@@ -789,7 +801,7 @@ void FFmpegDecoder::limitPlayback(qint64 limit, qint64 total)
 
 void FFmpegDecoder::resetLimitPlayback()
 {
-    TAG("ffmpeg_readpacket_limitation") << "File full now, allowance disabled";
+    qCDebug(ffmpeg_readpacket_limitation) << "File full now, allowance disabled";
     m_bytesLimiter = -1;
     m_bytesLimiterTotal = -1;
     m_durationLimiter = -1;
@@ -829,7 +841,7 @@ QByteArray FFmpegDecoder::getRandomFrame(const QString& file, double startPercen
             if (frame < 0)
             {
                 frame = 0;
-                TAG("ffmpeg_getframe") << "Fault duration: " << file;
+                qCDebug(ffmpeg_getframe) << "Fault duration: " << file;
             }
             if (av_seek_frame(m_formatContext, m_videoStreamNumber, frame, 0) >= 0)
             {

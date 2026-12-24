@@ -4,7 +4,6 @@
 
 #include "interlockedadd.h"
 #include "utilities/logger.h"
-#include "utilities/loggertag.h"
 
 extern "C"
 {
@@ -117,12 +116,12 @@ void AudioParseThread::seek(const AVPacket& packet)
     m_ffmpeg->m_seekFlags |= (isVE) ? 0x20 : 0x30;
     m_ffmpeg->m_seekFlagsCV.wakeAll();
 
-    TAG("ffmpeg_sync") << "Audio position: " << m_ffmpeg->m_audioPTS;
+    qCDebug(ffmpeg_sync) << "Audio position: " << m_ffmpeg->m_audioPTS;
 }
 
 void AudioParseThread::run()
 {
-    TAG("ffmpeg_threads") << "Audio thread started";
+    qCDebug(ffmpeg_threads) << "Audio thread started";
 
     setPriority(QThread::TimeCriticalPriority);
 
@@ -255,7 +254,7 @@ void AudioParseThread::run()
 
             if (packet.size == 0)
             {
-                TAG("ffmpeg_audio") << "Packet size = 0";
+                qCDebug(ffmpeg_audio) << "Packet size = 0";
                 break;
             }
 
@@ -391,7 +390,7 @@ void AudioParseThread::handlePacket(const AVPacket& packet)
         const double delta = getCurrentTime() - m_ffmpeg->m_videoStartClock - m_ffmpeg->m_audioPTS;
         if (fabs(delta) > 0.1)
         {
-            TAG("ffmpeg_sync") << "Audio sync delta = " << delta;
+            qCDebug(ffmpeg_sync) << "Audio sync delta = " << delta;
             InterlockedAdd(m_ffmpeg->m_videoStartClock, delta / 2);
         }
 

@@ -1,6 +1,5 @@
 #include "displaythread.h"
 
-#include "utilities/loggertag.h"
 #include "videodisplay.h"
 #include "videoparsethread.h"
 
@@ -11,7 +10,7 @@ extern "C"
 
 void DisplayThread::run()
 {
-    TAG("ffmpeg_threads") << "Displaying thread started";
+    qCDebug(ffmpeg_threads) << "Displaying thread started";
     FFmpegDecoder* ff = m_parent->m_ffmpeg;
 
     while (!isAbort())
@@ -36,7 +35,7 @@ void DisplayThread::run()
             ff->m_videoStartClock + current_frame->m_pts < getCurrentTime())
             || ff->m_generation != current_frame->m_generation)
         {
-            TAG("ffmpeg_threads") << __FUNCTION__ << "Framedrop: " << current_frame->m_pts;
+            qCDebug(ffmpeg_threads) << __FUNCTION__ << "Framedrop: " << current_frame->m_pts;
             ff->finishedDisplayingFrame(ff->m_videoGeneration);
             continue;
         }

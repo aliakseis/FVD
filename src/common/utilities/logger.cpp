@@ -42,14 +42,11 @@ public:
 
     void messageOutput(QtMsgType type, const QMessageLogContext& context, const QString& msg);
 
-    void setLogHandler(utilities::LoggerHandler* handler) { m_handler = handler; }
-
 private:
     QFile* log_file_{nullptr};
     QTextStream* log_stream_{nullptr};
     QMutex m_mutex{QMutex::Recursive};
     bool m_isRecursive{false};
-    utilities::LoggerHandler* m_handler{};
 };
 
 
@@ -122,14 +119,6 @@ void Logger::log(const QString& text)
 
 void Logger::messageOutput(QtMsgType type, const QMessageLogContext& context, const QString& msg)
 {
-    if (m_handler != nullptr)
-    {
-        if (!m_handler->log(type, msg))
-        {
-            return;
-        }
-    }
-
     QString message;
 
     switch (type)
@@ -196,11 +185,6 @@ void setWriteToLogFile(bool write_to_log_file)
             logger.InitializeLogFile();
         }
     }
-}
-
-void setLogHandler(LoggerHandler* handler)
-{
-    logger.setLogHandler(handler);
 }
 
 } // namespace utilities
