@@ -62,6 +62,12 @@ jobs:
 
       - name: Install dependencies with vcpkg
         run: |
+          # Fully working version before FFmpeg Update to version 8.0.1
+          # parent of https://github.com/microsoft/vcpkg/commit/f86152d27fbc290a4152ebd1cecc0bd9edaa9859
+          $vcpkg_commit = "6070d5cb2f818921c10ccdf6f35f3415a2503369"
+          git -C "${{ env.vcpkg_path }}" fetch origin $vcpkg_commit
+          git -C "${{ env.vcpkg_path }}" checkout $vcpkg_commit
+
           # create our own triplet for 64-bit
           New-Item `
             -Force `

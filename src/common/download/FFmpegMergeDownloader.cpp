@@ -678,6 +678,7 @@ int FFmpegMergeDownloader::MergeWorker::openNetworkInput(const QUrl& url, InputF
     raw->interrupt_callback.callback = InterruptionRequested;
 
     AVDictionary* opts = nullptr;
+    av_dict_set(&opts, "tls_verify", "0", 0);
     // Let FFmpeg itself recover ordinary HTTP disconnects first.
     // The worker-level retry below handles errors that still escape
     // from av_read_frame().
