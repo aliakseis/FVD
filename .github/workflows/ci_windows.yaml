@@ -67,6 +67,7 @@ jobs:
           $vcpkg_commit = "6070d5cb2f818921c10ccdf6f35f3415a2503369"
           git -C "${{ env.vcpkg_path }}" fetch origin $vcpkg_commit
           git -C "${{ env.vcpkg_path }}" checkout $vcpkg_commit
+          & "${{ env.vcpkg_path }}/bootstrap-vcpkg.bat" -disableMetrics
 
           # create our own triplet for 64-bit
           New-Item `
